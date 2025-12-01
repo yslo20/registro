@@ -28,6 +28,12 @@
             border: 1px solid #ccc;
             border-radius: 4px;
         }
+        .inline-options {
+            display: flex;
+            gap: 12px;
+            margin: 8px 0;
+            align-items: center;
+        }
         .consent {
             display: flex;
             align-items: center;
@@ -74,6 +80,18 @@
         <div id="emailError" class="error"></div>
     </div>
 
+    <div class="field">
+        <div class="inline-options" role="group" aria-labelledby="brokerLabel">
+            <span id="brokerLabel">¿Eres corredora?</span>
+            <label><input type="radio" name="isBroker" value="no" checked> No</label>
+            <label><input type="radio" name="isBroker" value="yes"> Sí</label>
+        </div>
+        <div id="companyGroup" style="display:none;">
+            <input type="text" id="company" placeholder="Empresa" aria-label="Empresa">
+            <div id="companyError" class="error"></div>
+        </div>
+    </div>
+
     <label class="consent"><input type="checkbox" id="consent"> He leído y acepto el uso de mis datos para coordinar el tour.</label>
     <div id="consentError" class="error"></div>
 
@@ -90,6 +108,10 @@ const submitBtn = document.getElementById('submitBtn');
 const nameError = document.getElementById('nameError');
 const emailError = document.getElementById('emailError');
 const consentError = document.getElementById('consentError');
+const brokerInputs = document.querySelectorAll('input[name="isBroker"]');
+const companyGroup = document.getElementById('companyGroup');
+const companyInput = document.getElementById('company');
+const companyError = document.getElementById('companyError');
 
 function validateName() {
     const value = nameInput.value.trim();
@@ -113,8 +135,32 @@ function validateEmail() {
     return true;
 }
 
+function isBrokerSelected() {
+    const option = document.querySelector('input[name="isBroker"]:checked');
+    return option && option.value === 'yes';
+}
+
+function validateCompany() {
+    if (!isBrokerSelected()) {
+        companyError.textContent = '';
+        return true;
+    }
+    const value = companyInput.value.trim();
+    if (value.length < 2) {
+        companyError.textContent = 'Indica la empresa corredora';
+        return false;
+    }
+    companyError.textContent = '';
+    return true;
+}
+
 function updateSubmitState() {
-    const ok = validateName() && validateEmail() && consentInput.checked;
+    const showCompany = isBrokerSelected();
+    companyGroup.style.display = showCompany ? 'block' : 'none';
+    if (!showCompany) {
+        companyInput.value = '';
+    }
+    const ok = validateName() && validateEmail() && validateCompany() && consentInput.checked;
     submitBtn.disabled = !ok;
     consentError.textContent = consentInput.checked ? '' : '';
 }
@@ -122,6 +168,8 @@ function updateSubmitState() {
 nameInput.addEventListener('input', updateSubmitState);
 emailInput.addEventListener('input', updateSubmitState);
 consentInput.addEventListener('change', updateSubmitState);
+brokerInputs.forEach((input) => input.addEventListener('change', updateSubmitState));
+companyInput.addEventListener('input', updateSubmitState);
 
 async function sendRegistration(payload) {
     try {
@@ -133,7 +181,7 @@ async function sendRegistration(payload) {
         if (!res.ok) throw new Error('server');
         return true;
     } catch (e) {
-        // si falla el backend, devolvemos false y seguiremos con redirect como fallback
+        // si falla el backend, devolvemos false para notificar al usuario
         return false;
     }
 }
@@ -141,6 +189,8 @@ async function sendRegistration(payload) {
 submitBtn.addEventListener('click', async function () {
     const name = nameInput.value.trim();
     const email = emailInput.value.trim();
+    const isBroker = isBrokerSelected();
+    const company = companyInput.value.trim();
 
     // Validaciones finales
     let ok = true;
@@ -152,11 +202,16 @@ submitBtn.addEventListener('click', async function () {
     } else {
         consentError.textContent = '';
     }
+    if (!validateCompany()) ok = false;
     if (!ok) return;
 
-    // Intentamos enviar al backend. Si falla, redirigimos igual.
-    const payload = { name, email, consent: true, ts: new Date().toISOString() };
+    // Intentamos enviar al backend; si falla, avisamos sin redirigir.
+    const payload = { name, email, isBroker, company: isBroker ? company : '', consent: true, ts: new Date().toISOString() };
     const saved = await sendRegistration(payload);
+    if (!saved) {
+        alert('No pudimos registrar tus datos. Intenta nuevamente.');
+        return;
+    }
 
     // Guardado local opcional
     try { localStorage.setItem('lastRegistration', JSON.stringify(payload)); } catch(e) {}
